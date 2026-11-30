@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Керування анімацією та міні-гра на JavaScript</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            background-color: #121212;
+            color: #ffffff;
+            user-select: none;
+        }
+
+        h1 {
+            margin-bottom: 15px;
+            font-size: 1.5rem;
+            text-align: center;
+        }
+
+        /* Панель ігрової статистики (прихована у звичайному режимі) */
+        .game-hud {
+            display: none;
+            gap: 20px;
+            margin-bottom: 12px;
+            padding: 8px 18px;
+            background-color: #1e1e1e;
+            border: 1px solid #333;
+            border-radius: 10px;
+            font-size: 15px;
+            font-weight: 600;
+        }
+
+        .game-hud.active {
+            display: flex;
+        }
+
+        .game-hud span {
+            color: #00d2ff;
+        }
+
+        /* Сцена, де рухається елемент */
+        .stage {
+            width: 600px;
+            max-width: 90vw;
+            height: 250px;
+            border: 2px solid #333;
+            border-radius: 12px;
+            background-color: #1e1e1e;
+            position: relative;
+            overflow: hidden;
+            margin-bottom: 25px;
+            transition: border-color 0.2s;
+        }
+
+        .stage.hit {
+            border-color: #00e676;
+        }
+
+        /* Анімований об'єкт */
+        #box {
+            width: 60px;
+            height: 60px;
+            background: linear-gradient(135deg, #00d2ff, #3a7bd5);
+            border-radius: 12px;
+            position: absolute;
+            top: 95px;
+            left: 0px;
+            box-shadow: 0 4px 15px rgba(0, 210, 255, 0.4);
+            transition: border-radius 0.25s ease;
+        }
+
+        #box.playable {
+            cursor: crosshair;
+        }
+
+        /* Повідомлення по центру сцени */
+        #stageMessage {
+            position: absolute;
+            inset: 0;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            background: rgba(18, 18, 18, 0.85);
+            font-size: 1.2rem;
+            font-weight: bold;
+            text-align: center;
+            padding: 20px;
+            z-index: 2;
+        }
+
+        /* Панель керування */
+        .controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            justify-content: center;
+            max-width: 620px;
+        }
+
+        button {
+            padding: 10px 18px;
+            font-size: 14px;
+            font-weight: 600;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            background-color: #2c2c2c;
+            color: #fff;
+            transition: background-color 0.2s, transform 0.1s;
+        }
+
+        button:hover {
+            background-color: #3d3d3d;
+        }
+
+        button:active {
+            transform: scale(0.96);
+        }
+
+        button.primary {
+            background-color: #3a7bd5;
+        }
+
+        button.primary:hover {
+            background-color: #2b62b0;
+        }
+
+        button.bonus {
+            background: linear-gradient(135deg, #ff512f, #dd2476);
+        }
+
+        button.bonus:hover {
+            filter: brightness(1.1);
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Керування JavaScript-анімацією</h1>
+
+    <!-- Панель для бонусної міні-гри -->
+    <div class="game-hud" id="gameHud">
+        <div>Очки: <span id="scoreVal">0</span></div>
+        <div>Час: <span id="timeVal">20</span> с</div>
+        <div>Рекорд: <span id="bestVal">0</span></div>
+    </div>
+
+    <div class="stage" id="stage">
+        <div id="box"></div>
+        <div id="stageMessage"></div>
+    </div>
+
+    <div class="controls">
+        <button id="btnStart" class="primary">Старт</button>
+        <button id="btnPause">Пауза</button>
+        <button id="btnReset">Скинути</button>
+        <button id="btnSpeed">Прискорити (x2)</button>
+        <button id="btnShape">Змінити форму</button>
+        <button id="btnGame" class="bonus">🎮 Бонусна гра</button>
+    </div>
+
+    <script>
+        // 1. Отримання посилань на DOM-елементи
+        const stage = document.getElementById('stage');
+        const box = document.getElementById('box');
+        const stageMessage = document.getElementById('stageMessage');
+        const gameHud = document.getElementById('gameHud');
+        const scoreVal = document.getElementById('scoreVal');
+        const timeVal = document.getElementById('timeVal');
+        const bestVal = document.getElementById('bestVal');
+
+        const btnStart = document.getElementById('btnStart');
+        const btnPause = document.getElementById('btnPause');
+        const btnReset = document.getElementById('btnReset');
+        const btnSpeed = document.getElementById('btnSpeed');
+        const btnShape = document.getElementById('btnShape');
+        const btnGame = document.getElementById('btnGame');
+
+        // 2. Змінні стану анімації
+        let positionX = 0;          // Поточна координата по осі X
+        let positionY = 95;         // Поточна координата по осі Y (для руху в грі)
+        let directionX = 1;         // Напрямок по X: 1 (вправо) або -1 (вліво)
+        let directionY = 1;         // Напрямок по Y: 1 (вниз) або -1 (вгору)
+        let speed = 3;              // Швидкість руху в пікселях за кадр
+        let angle = 0;              // Кут обертання в градусах
+        let animationId = null;     // Ідентифікатор поточного кадру анімації
+        let isRunning = false;      // Прапорець запуску анімації
+        let isCircle = false;       // Прапорець форми об'єкта
+
+        // 3. Змінні стану бонусної гри
+        let isGameMode = false;
+        let score = 0;
+        let timeLeft = 20;
+        let gameTimerId = null;
+        let bestScore = Number(localStorage.getItem('animGameBest')) || 0;
+        bestVal.textContent = bestScore;
+
+        // 4. Основна функція покадрової анімації
+        function animate() {
+            const maxX = stage.clientWidth - box.offsetWidth;
+            const maxY = stage.clientHeight - box.offsetHeight;
+
+            // Рух по осі X
+            positionX += speed * directionX;
+            angle += speed * 1.5 * directionX;
+
+            if (positionX >= maxX) {
+                positionX = maxX;
+                directionX = -1;
+            } else if (positionX <= 0) {
+                positionX = 0;
+                directionX = 1;
+            }
+
+            // У режимі гри додаємо ще й вертикальний відскік по осі Y
+            if (isGameMode) {
+                positionY += (speed * 0.7) * directionY;
+                if (positionY >= maxY) {
+                    positionY = maxY;
+                    directionY = -1;
+                } else if (positionY <= 0) {
+                    positionY = 0;
+                    directionY = 1;
+                }
+                box.style.top = `${positionY}px`;
+            }
+
+            // Застосовуємо трансформацію
+            box.style.transform = `translateX(${positionX}px) rotate(${angle}deg)`;
+
+            animationId = requestAnimationFrame(animate);
+        }
+
+        // 5. Обробники подій для базових кнопок керування
+        btnStart.addEventListener('click', () => {
+            if (!isRunning) {
+                stageMessage.style.display = 'none';
+                isRunning = true;
+                animate();
+            }
+        });
+
+        btnPause.addEventListener('click', () => {
+            if (isRunning) {
+                isRunning = false;
+                cancelAnimationFrame(animationId);
+            }
+        });
+
+        btnReset.addEventListener('click', () => {
+            stopGame();
+            isRunning = false;
+            cancelAnimationFrame(animationId);
+            positionX = 0;
+            positionY = 95;
+            angle = 0;
+            directionX = 1;
+            directionY = 1;
+            speed = 3;
+            btnSpeed.textContent = 'Прискорити (x2)';
+            box.style.top = '95px';
+            box.style.transform = `translateX(0px) rotate(0deg)`;
+            stageMessage.style.display = 'none';
+        });
+
+        btnSpeed.addEventListener('click', () => {
+            if (speed === 3) {
+                speed = 7;
+                btnSpeed.textContent = 'Звичайна швидкість';
+            } else {
+                speed = 3;
+                btnSpeed.textContent = 'Прискорити (x2)';
+            }
+        });
+
+        btnShape.addEventListener('click', () => {
+            isCircle = !isCircle;
+            box.style.borderRadius = isCircle ? '50%' : '12px';
+        });
+
+        // 6. Логіка бонусної міні-гри «Спіймай фігуру»
+        function startGame() {
+            isGameMode = true;
+            score = 0;
+            timeLeft = 20;
+            speed = 4;
+
+            scoreVal.textContent = score;
+            timeVal.textContent = timeLeft;
+            gameHud.classList.add('active');
+            box.classList.add('playable');
+            stageMessage.style.display = 'none';
+            btnGame.textContent = '⏹ Вийти з гри';
+
+            if (!isRunning) {
+                isRunning = true;
+                animate();
+            }
+
+            clearInterval(gameTimerId);
+            gameTimerId = setInterval(() => {
+                timeLeft--;
+                timeVal.textContent = timeLeft;
+
+                if (timeLeft <= 0) {
+                    endGame();
+                }
+            }, 1000);
+        }
+
+        function endGame() {
+            clearInterval(gameTimerId);
+            isRunning = false;
+            cancelAnimationFrame(animationId);
+
+            if (score > bestScore) {
+                bestScore = score;
+                localStorage.setItem('animGameBest', bestScore);
+                bestVal.textContent = bestScore;
+            }
+
+            stageMessage.innerHTML = `Час вийшов! Ваш результат: ${score} очок.<br>Натисніть «Старт» або «Бонусна гра», щоб зіграти ще раз.`;
+            stageMessage.style.display = 'flex';
+            isGameMode = false;
+            box.classList.remove('playable');
+            btnGame.textContent = '🎮 Бонусна гра';
+        }
+
+        function stopGame() {
+            clearInterval(gameTimerId);
+            isGameMode = false;
+            gameHud.classList.remove('active');
+            box.classList.remove('playable');
+            btnGame.textContent = '🎮 Бонусна гра';
+        }
+
+        btnGame.addEventListener('click', () => {
+            if (!isGameMode) {
+                startGame();
+            } else {
+                stopGame();
+                btnReset.click();
+            }
+        });
+
+        // Клік по об'єкту під час гри
+        box.addEventListener('mousedown', () => {
+            if (!isGameMode || !isRunning) return;
+
+            score++;
+            scoreVal.textContent = score;
+
+            // Ускладнення: прискорення та зміна форми
+            speed += 1.1;
+            isCircle = !isCircle;
+            box.style.borderRadius = isCircle ? '50%' : '12px';
+
+            // Випадковий відскік у новий бік
+            directionX = Math.random() > 0.5 ? 1 : -1;
+            directionY = Math.random() > 0.5 ? 1 : -1;
+
+            // Візуальна реакція рамки сцени
+            stage.classList.add('hit');
+            setTimeout(() => stage.classList.remove('hit'), 150);
+        });
+    </script>
+</body>
+</html>
